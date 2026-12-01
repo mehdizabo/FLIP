@@ -217,13 +217,13 @@ internal static class ConversionEngine
         }
         using var canvas = new SKCanvas(destination); canvas.SetMatrix(m); canvas.DrawBitmap(source, 0, 0, new SKSamplingOptions()); return destination;
     }
-    internal static void WriteImage(SKBitmap bitmap, string path, string format)
+    internal static void WriteImage(SKBitmap bitmap, string path, string format, int quality = 92)
     {
         if (format is "PNG" or "JPG" or "WEBP")
         {
             using var flattened = format == "JPG" ? ImagePixels.FlattenOnWhite(bitmap) : null;
             using var image = SKImage.FromBitmap(flattened ?? bitmap);
-            using var encoded = image.Encode(format == "PNG" ? SKEncodedImageFormat.Png : format == "JPG" ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Webp, format == "PNG" ? 100 : 92)
+            using var encoded = image.Encode(format == "PNG" ? SKEncodedImageFormat.Png : format == "JPG" ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Webp, format == "PNG" ? 100 : quality)
                 ?? throw new IOException("Encoder immagine non disponibile.");
             using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None); encoded.SaveTo(stream); stream.Flush(true);
             return;

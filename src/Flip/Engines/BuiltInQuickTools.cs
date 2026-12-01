@@ -2065,7 +2065,8 @@ public sealed class PaletteQuickTool : IQuickTool
 // ══════════════════════════════════════════════════════════════════════════════
 
 /// <summary>
-/// Rimuove al 100% i metadati EXIF, GPS, XMP, fotocamera, autore e commenti da immagini e PDF.
+/// Rimuove i metadati EXIF, GPS, XMP, fotocamera, autore e commenti da immagini e PDF.
+/// JPEG e WebP vengono copiati senza ricodifica; il PDF viene riletto e, se resta qualcosa, non viene consegnato.
 /// </summary>
 public sealed class PrivacyCleanQuickTool : IQuickTool
 {
@@ -2105,6 +2106,13 @@ public sealed class PrivacyCleanQuickTool : IQuickTool
                 if (ext == "pdf")
                 {
                     SanitizePdfMetadata(inputPath, outPath, context.CancellationToken);
+                    VerifyPdfClean(outPath);
+                }
+                else if (StripWithoutReencoding(inputPath, ext) is { } stripped)
+                {
+                    using var stream = new FileStream(outPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    stream.Write(stripped);
+                    stream.Flush(true);
                 }
                 else
                 {
@@ -2117,7 +2125,8 @@ public sealed class PrivacyCleanQuickTool : IQuickTool
                         canvas.DrawImage(img, 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
                         canvas.Flush();
                     }
-                    ConversionEngine.WriteImage(cleanPixels, outPath, QuickToolOutput.ImageFormat(ext));
+                    // Solo se la copia senza ricodifica non è possibile: qualità massima, per non aggiungere perdite.
+                    ConversionEngine.WriteImage(cleanPixels, outPath, QuickToolOutput.ImageFormat(ext), quality: 100);
                 }
 
                 output.Commit(job, outPath, name);
@@ -2135,6 +2144,35 @@ public sealed class PrivacyCleanQuickTool : IQuickTool
     {
         PdfPages.Combine([File.ReadAllBytes(inputPath)], outputPath, withoutMetadata: true, token);
     }
+
+    /// <summary>
+    /// Rilegge il PDF pulito. Se restano metadati il file viene eliminato e lo strumento lo dice,
+    /// invece di consegnare come pulito un documento che non lo è.
+    /// </summary>
+    internal static void VerifyPdfClean(string path)
+    {
+        var leftovers = PdfMetadataScrub.FindLeftovers(File.ReadAllBytes(path));
+        using (var pdf = UglyToad.PdfPig.PdfDocument.Open(path))
+        {
+            var info = pdf.Information;
+            foreach (var (field, value) in new[] { ("Title", info.Title), ("Author", info.Author), ("Subject", info.Subject), ("Keywords", info.Keywords), ("Creator", info.Creator), ("Producer", info.Producer) })
+                if (!string.IsNullOrWhiteSpace(value)) leftovers.Add(field);
+        }
+        if (leftovers.Count == 0) return;
+        File.Delete(path);
+        Evidence.Log("clean_meta", "PDF metadata left: " + string.Join(", ", leftovers));
+        throw new IOException(Loc.T(
+            "Questo PDF contiene metadati che FLIP non riesce a togliere del tutto: file non creato.",
+            "This PDF has metadata FLIP cannot fully remove: no file was created."));
+    }
+
+    /// <summary>JPEG e WebP: copia senza ricodifica, qualità identica. Null se il formato o il file non lo consentono.</summary>
+    private static byte[]? StripWithoutReencoding(string inputPath, string ext) => ext switch
+    {
+        "jpg" or "jpeg" => ImageMetadataScrub.StripJpeg(File.ReadAllBytes(inputPath)),
+        "webp" => ImageMetadataScrub.StripWebp(File.ReadAllBytes(inputPath)),
+        _ => null,
+    };
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

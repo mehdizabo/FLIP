@@ -39,6 +39,10 @@ internal static class RegressionTests
                 ("settings_corrupt_file_is_backed_up", SettingsCorrupt),
                 ("merge_pdf_keeps_text_and_page_size", MergePdf),
                 ("clean_pdf_keeps_text_and_drops_author", CleanPdf),
+                ("clean_pdf_drops_page_xmp_annotation_author_and_photo_exif", CleanPdfDeep),
+                ("clean_jpg_drops_exif_keeps_scan_data", CleanJpeg),
+                ("clean_jpg_keeps_rotation_drops_appended_images", CleanJpegRotated),
+                ("clean_webp_drops_exif_without_reencoding", CleanWebp),
                 ("ico_keeps_aspect_ratio", IconRatio),
                 ("semitransparent_pixels_not_darkened", Transparency),
                 ("tar_global_pax_header_accepted", TarGlobalHeader),
@@ -280,6 +284,148 @@ internal static class RegressionTests
         return pdf.GetPage(1).Text.Contains("AlfaBeta") && pdf.GetPage(1).Width == 300 &&
             string.IsNullOrWhiteSpace(pdf.Information.Author) && string.IsNullOrWhiteSpace(pdf.Information.Title) &&
             !raw.Contains("Privat") && !raw.Contains("D:20");
+    }
+
+    /// Segnalazione #8: XMP di pagina compresso, PieceInfo, autore di un'annotazione e GPS di una foto incorporata.
+    private static bool CleanPdfDeep(string work)
+    {
+        byte[] photo = JpegWith([Segment(0xE1, "Exif\0\0GPSSECRET-PDF")]);
+        byte[] xmp = Deflate("<?xpacket begin=\"\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF>PAGEXMPSECRET</rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>");
+        const string content = "BT /F1 24 Tf 40 300 Td (VisibleText) Tj ET q 64 0 0 32 40 100 cm /Im1 Do Q";
+        byte[][] objects =
+        [
+            Latin("<< /Type /Catalog /Pages 2 0 R >>"),
+            Latin("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+            Latin("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Metadata 5 0 R /Annots [6 0 R] " +
+                "/PieceInfo << /Illustrator << /LastModified (D:20240101) /Private (PIECESECRET) >> >> " +
+                "/Resources << /Font << /F1 7 0 R >> /XObject << /Im1 8 0 R >> >> >>"),
+            [.. Latin($"<< /Length {content.Length} >>\nstream\n{content}\nendstream")],
+            [.. Latin($"<< /Type /Metadata /Subtype /XML /Filter /FlateDecode /Length {xmp.Length} >>\nstream\n"), .. xmp, .. Latin("\nendstream")],
+            Latin("<< /Type /Annot /Subtype /Text /Rect [300 300 320 320] /T (ANNOTSECRET) /M (D:20240101) /Contents (nota) >>"),
+            Latin("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+            [.. Latin($"<< /Type /XObject /Subtype /Image /Width 64 /Height 32 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {photo.Length} >>\nstream\n"), .. photo, .. Latin("\nendstream")],
+        ];
+        using var pdf = new MemoryStream();
+        pdf.Write(Latin("%PDF-1.7\n"));
+        var offsets = new List<long>();
+        for (int i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(pdf.Position);
+            pdf.Write(Latin($"{i + 1} 0 obj\n")); pdf.Write(objects[i]); pdf.Write(Latin("\nendobj\n"));
+        }
+        long xref = pdf.Position;
+        pdf.Write(Latin($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n" + string.Concat(offsets.Select(o => $"{o:D10} 00000 n \n")) +
+            $"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"));
+        string source = Path.Combine(work, "deep.pdf");
+        File.WriteAllBytes(source, pdf.ToArray());
+
+        string cleaned = RunTool(new PrivacyCleanQuickTool(), work, source);
+        byte[] output = File.ReadAllBytes(cleaned);
+        string everything = Encoding.Latin1.GetString(output) + string.Concat(Streams(output).Select(Encoding.Latin1.GetString));
+        using var check = UglyToad.PdfPig.PdfDocument.Open(cleaned);
+        return !everything.Contains("SECRET") && check.GetPage(1).Text.Contains("VisibleText") && check.GetPage(1).GetImages().Count() == 1;
+    }
+
+    /// JPEG con EXIF e commento: la pulizia toglie i segmenti APP/COM senza ricodificare i dati di immagine. Test di mscucciari (#8).
+    private static bool CleanJpeg(string work)
+    {
+        string source = Path.Combine(work, "foto.jpg");
+        byte[] withMetadata = JpegWith([Segment(0xE1, "Exif\0\0GPSSECRET-MARCO"), Segment(0xFE, "COMMENTSECRET")]);
+        File.WriteAllBytes(source, withMetadata);
+        byte[] output = File.ReadAllBytes(RunTool(new PrivacyCleanQuickTool(), work, source));
+        string raw = Encoding.Latin1.GetString(output);
+        using var decoded = SKBitmap.Decode(output);
+        return !raw.Contains("SECRET") && !raw.Contains("Exif") && SameScan(withMetadata, output) &&
+            decoded is not null && decoded.Width == 64 && decoded.Height == 32;
+    }
+
+    /// Foto girata via EXIF con immagini accodate (MPF): resta solo l'orientamento, le immagini in coda spariscono.
+    private static bool CleanJpegRotated(string work)
+    {
+        byte[] orientation = [.. Latin("Exif\0\0MM\0*\0\0\0\x08\0\x01"), 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, .. Latin("GPSSECRET")];
+        byte[] main = JpegWith([[0xFF, 0xE1, (byte)((orientation.Length + 2) >> 8), (byte)(orientation.Length + 2), .. orientation]]);
+        byte[] withTrailer = [.. main, .. JpegWith([Segment(0xE1, "Exif\0\0TRAILERSECRET")])];
+        string source = Path.Combine(work, "ruotata.jpg");
+        File.WriteAllBytes(source, withTrailer);
+        byte[] output = File.ReadAllBytes(RunTool(new PrivacyCleanQuickTool(), work, source));
+        using var codec = SKCodec.Create(SKData.CreateCopy(output));
+        return !Encoding.Latin1.GetString(output).Contains("SECRET") && SameScan(main, output) &&
+            codec?.EncodedOrigin == SKEncodedOrigin.RightTop && output.Length < main.Length;
+    }
+
+    /// WebP con blocco EXIF: il blocco sparisce, i dati VP8 restano identici.
+    private static bool CleanWebp(string work)
+    {
+        using var bitmap = Pattern();
+        byte[] webp = bitmap.Encode(SKEncodedImageFormat.Webp, 80).ToArray();
+        byte[] exif = Latin("Exif\0\0GPSSECRET!");
+        byte[] withExif = [.. webp, .. Latin("EXIF"), .. BitConverter.GetBytes((uint)exif.Length), .. exif];
+        BitConverter.TryWriteBytes(withExif.AsSpan(4, 4), (uint)(withExif.Length - 8));
+        string source = Path.Combine(work, "foto.webp");
+        File.WriteAllBytes(source, withExif);
+        byte[] output = File.ReadAllBytes(RunTool(new PrivacyCleanQuickTool(), work, source));
+        return !Encoding.Latin1.GetString(output).Contains("SECRET") && output.AsSpan(12).SequenceEqual(webp.AsSpan(12)) &&
+            BitConverter.ToUInt32(output, 4) == output.Length - 8;
+    }
+
+    private static SKBitmap Pattern()
+    {
+        var bitmap = new SKBitmap(64, 32, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 64; x++)
+                bitmap.SetPixel(x, y, new SKColor((byte)(x * 4), (byte)(y * 8), (byte)(x ^ y)));
+        return bitmap;
+    }
+
+    private static byte[] JpegWith(byte[][] segments)
+    {
+        using var bitmap = Pattern();
+        byte[] jpeg = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90).ToArray();
+        return [.. jpeg[..2], .. segments.SelectMany(s => s), .. jpeg[2..]];
+    }
+
+    /// Dalla prima scansione (FF DA) alla fine dell'immagine principale i byte devono essere identici.
+    private static bool SameScan(byte[] source, byte[] output)
+    {
+        int a = source.AsSpan().IndexOf([(byte)0xFF, (byte)0xDA]), b = output.AsSpan().IndexOf([(byte)0xFF, (byte)0xDA]);
+        int end = source.AsSpan(a).IndexOf([(byte)0xFF, (byte)0xD9]);
+        return a > 0 && b > 0 && end > 0 && output.Length >= b + end + 2 && source.AsSpan(a, end + 2).SequenceEqual(output.AsSpan(b, end + 2));
+    }
+
+    private static byte[] Segment(byte marker, string payload)
+    {
+        byte[] body = Encoding.Latin1.GetBytes(payload);
+        int length = body.Length + 2;
+        return [0xFF, marker, (byte)(length >> 8), (byte)length, .. body];
+    }
+
+    private static byte[] Latin(string text) => Encoding.Latin1.GetBytes(text);
+
+    private static byte[] Deflate(string text)
+    {
+        using var buffer = new MemoryStream();
+        using (var z = new ZLibStream(buffer, CompressionLevel.Optimal)) z.Write(Latin(text));
+        return buffer.ToArray();
+    }
+
+    /// Il contenuto di ogni flusso del PDF, decompresso quando possibile.
+    private static IEnumerable<byte[]> Streams(byte[] pdf)
+    {
+        string text = Encoding.Latin1.GetString(pdf);
+        for (int at = text.IndexOf("stream", StringComparison.Ordinal); at >= 0; at = text.IndexOf("stream", at + 6, StringComparison.Ordinal))
+        {
+            int start = at + 6;
+            if (start < text.Length && text[start] == '\r') start++;
+            if (start >= text.Length || text[start] != '\n') continue;
+            int end = text.IndexOf("endstream", ++start, StringComparison.Ordinal);
+            if (end < 0) yield break;
+            byte[] data = pdf[start..end];
+            byte[]? inflated = null;
+            try { using var z = new ZLibStream(new MemoryStream(data), CompressionMode.Decompress); using var o = new MemoryStream(); z.CopyTo(o); inflated = o.ToArray(); }
+            catch (InvalidDataException) { }
+            yield return inflated ?? data;
+            at = end;
+        }
     }
 
     private static string SampleImage(string work, string name, int width, int height, SKColor color)

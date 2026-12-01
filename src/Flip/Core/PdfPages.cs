@@ -102,8 +102,9 @@ internal static class PdfPages
     }
 
     /// <summary>
-    /// Il documento nuovo non eredita autore e titolo; restano solo data e programma scritti da PDFium
-    /// e gli eventuali blocchi XMP delle singole pagine. Si svuotano a lunghezza invariata, così gli indici del file restano validi.
+    /// Il documento nuovo non eredita autore e titolo; restano data e programma scritti da PDFium e quello che le pagine
+    /// portano con sé (XMP anche compresso, PieceInfo, autore delle annotazioni, EXIF delle foto).
+    /// Si svuotano a lunghezza invariata, così gli indici del file restano validi.
     /// </summary>
     private static void BlankMetadata(byte[] pdf)
     {
@@ -111,6 +112,7 @@ internal static class PdfPages
         BlankBetween(pdf, "<x:xmpmeta", "</x:xmpmeta>");
         BlankBetween(pdf, "<rdf:RDF", "</rdf:RDF>");
         foreach (string key in new[] { "/Creator", "/Producer", "/CreationDate", "/ModDate", "/LastModified" }) BlankString(pdf, key);
+        PdfMetadataScrub.Scrub(pdf);
     }
 
     private static void BlankBetween(byte[] pdf, string start, string end)

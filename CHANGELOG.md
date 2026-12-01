@@ -4,6 +4,15 @@ Notable changes to **FLIP**. Versions before 1.0.0 were distributed only on GitH
 
 ---
 
+## [1.0.3] - 2026-12-01
+
+### Security
+- **Strip Metadata on PDF files.** Some data could survive cleaning: XMP metadata attached to pages (also when compressed), private application data (PieceInfo), the author and date of comments, and the EXIF and GPS data of photos placed in the PDF. FLIP now removes all of these and then reads the result again. If anything is still there, no file is created and the wheel says so, instead of handing over a file that only looks clean.
+
+### Fixed
+- **Strip Metadata on JPEG and WebP photos.** Photos are no longer re-encoded, so cleaning them does not lower their quality, even when repeated. Only EXIF, GPS, XMP, IPTC and comments are removed; the image data stays identical byte for byte. A photo rotated by its camera keeps only the orientation, so it is not shown sideways. Extra images that some phones append after the photo, which carry their own metadata, are removed too. Colour profiles are kept.
+
+Reported by [@mscucciari](https://github.com/mscucciari) in [#8](https://github.com/thetinyfoundry/FLIP/issues/8), with a patch and the JPEG test that FLIP now uses. Thank you!
 ## [1.0.2] - 2026-11-26
 
 ### Added
