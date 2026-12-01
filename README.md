@@ -38,6 +38,7 @@ Both editions share the same version number and are released together.
 - **FLIP is on the Microsoft Store**, with one-click installation and a Windows 11 context menu entry.
 - **Excel to PDF with nothing else installed.** XLSX, XLSM, XLTX, XLS and ODS, with every visible sheet, dates, currencies and merged cells.
 - **Better PDFs.** Merge and metadata removal keep the text. Pages converted to images keep their proportions.
+- **Strip Metadata you can trust.** PDFs lose page XMP, comment authors and the GPS of embedded photos, and are checked again before delivery. JPEG and WebP photos are cleaned without losing quality.
 - **Your data intact.** Accents, semicolon CSV files, long codes and Excel dates stay correct.
 - **Video and audio.** More compatible MP4 files, target size based on the real duration, no 20-minute limit.
 - **Same engines in both editions.** Moving to the Store keeps your Whisper model, background-removal model and Pandoc.
@@ -82,7 +83,7 @@ dotnet run --project src/Flip/Flip.csproj -c Release --no-build -- --test-conver
 
 ## Contributors
 
-Thanks to [@AlphaGolf-sec](https://github.com/AlphaGolf-sec) for the second-launch fix in v0.6.1 and in-app updates in v0.6.3, and [@giovamolinaro](https://github.com/giovamolinaro) for the YAML, XML and CSV fix in v0.6.2.
+Thanks to [@AlphaGolf-sec](https://github.com/AlphaGolf-sec) for the second-launch fix in v0.6.1 and in-app updates in v0.6.3, [@giovamolinaro](https://github.com/giovamolinaro) for the YAML, XML and CSV fix in v0.6.2, [@augustodecans-dev](https://github.com/augustodecans-dev) for hold-to-open, folder archives and engine suggestions in v1.0.2, and [@mscucciari](https://github.com/mscucciari) for the Strip Metadata report and fix in v1.0.3.
 
 ## Support
 

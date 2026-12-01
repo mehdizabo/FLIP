@@ -38,6 +38,7 @@ Le due edizioni hanno lo stesso numero di versione ed escono insieme.
 - **FLIP è su Microsoft Store**, con installazione in un clic e voce nel menu di Windows 11.
 - **Excel in PDF senza altri programmi.** XLSX, XLSM, XLTX, XLS e ODS, con tutti i fogli visibili, date, valute e celle unite.
 - **PDF migliori.** Unione e rimozione dei metadati conservano il testo. Le pagine convertite in immagini mantengono le proporzioni.
+- **Zero Metadati affidabile.** I PDF perdono XMP delle pagine, autori dei commenti e GPS delle foto inserite, e vengono ricontrollati prima della consegna. Le foto JPEG e WebP si puliscono senza perdere qualità.
 - **Dati intatti.** Accenti, CSV con punto e virgola, codici lunghi e date di Excel restano corretti.
 - **Video e audio.** MP4 più compatibili, dimensione massima calcolata sulla durata reale, nessun limite di 20 minuti.
 - **Stessi motori nelle due edizioni.** Passando allo Store conservi il modello Whisper, quello per rimuovere gli sfondi e Pandoc.
@@ -82,7 +83,7 @@ dotnet run --project src/Flip/Flip.csproj -c Release --no-build -- --test-conver
 
 ## Contributi
 
-Grazie a [@AlphaGolf-sec](https://github.com/AlphaGolf-sec) per la correzione del secondo avvio nella v0.6.1 e per gli aggiornamenti dall'app nella v0.6.3, e a [@giovamolinaro](https://github.com/giovamolinaro) per la correzione YAML, XML e CSV nella v0.6.2.
+Grazie a [@AlphaGolf-sec](https://github.com/AlphaGolf-sec) per la correzione del secondo avvio nella v0.6.1 e per gli aggiornamenti dall'app nella v0.6.3, a [@giovamolinaro](https://github.com/giovamolinaro) per la correzione YAML, XML e CSV nella v0.6.2, ad [@augustodecans-dev](https://github.com/augustodecans-dev) per l'apertura tenendo premuto, gli archivi delle cartelle e i suggerimenti sui motori nella v1.0.2, e a [@mscucciari](https://github.com/mscucciari) per la segnalazione e la correzione di Zero Metadati nella v1.0.3.
 
 ## Supporto
 
